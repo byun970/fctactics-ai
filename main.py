@@ -8,14 +8,14 @@ from fastapi.middleware.cors import CORSMiddleware
 app = FastAPI(title="FC Tactics AI")
 
 app.add_middleware(
-  CORSMiddleware,
-  allow_origins=[
-    "http://localhost:5173",          # Vite 개발 서버
-    "http://localhost:3000",          # CRA 개발 서버
-    "https://fctactics.vercel.app",   # 배포된 사이트
-  ],
-  allow_methods=["*"],
-  allow_headers=["*"],
+    CORSMiddleware,
+    allow_origins=[
+        "http://localhost:5173",
+        "https://fctactics.vercel.app",
+    ],
+    allow_origin_regex=r"https://fctactics-.*\.vercel\.app",
+    allow_methods=["*"],
+    allow_headers=["*"],
 )
 
 # 요청/응답 형식 정의
