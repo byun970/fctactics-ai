@@ -23,9 +23,9 @@ class ChatRequest(BaseModel):
   question: str
 
 class Source(BaseModel):
-  source: str
-  page: int
-  source: float
+    source: str      
+    page: int
+    score: float
 
 class ChatResponse(BaseModel):
   answer: str
