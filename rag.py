@@ -20,8 +20,14 @@ PROMPT = """아래 문서만 참고해서 답해. 문서에 없는 내용이면 
 [질문]
 {question}"""
 
+MIN_SCORE = 0.55  # 이보다 낮은 문서는 관련 없다고 보고 버림 (측정: 무관 ≤0.50, 관련 ≥0.62)
+NO_DOC_MESSAGE = "팀 전술 노트에서 관련 내용을 찾지 못했어요. 포메이션, 빌드업, 압박, 세트피스 같은 전술을 물어봐 주세요!"
+
 def _retrieve(question: str, k: int):
   results = vectorstore.similarity_search_with_relevance_scores(question, k=k)
+  results = [(doc, score) for doc, score in results if score >= MIN_SCORE]
+  if not results:
+    return None, []
   context = "\n\n".join(
     f"[{i}] {doc.page_content}" for i, (doc, _) in enumerate(results, 1)
   )
@@ -33,12 +39,17 @@ def _retrieve(question: str, k: int):
 
 def answer(question: str, k: int = 3):
   prompt, sources = _retrieve(question, k)
+  if prompt is None:
+    return NO_DOC_MESSAGE, []
   response = llm.invoke(prompt)
   return response.text, sources
 
 def stream_answer(question: str, k: int = 3):
   prompt, sources = _retrieve(question, k)
-  yield {"type": "sources", "data": sources}  # 출처를 먼저 보내고
-  for chunk in llm.stream(prompt):            # 답변은 조각조각
+  yield {"type": "sources", "data": sources}
+  if prompt is None:
+    yield {"type": "token", "data": NO_DOC_MESSAGE}
+    return
+  for chunk in llm.stream(prompt):
     if chunk.text:
       yield {"type": "token", "data": chunk.text}
