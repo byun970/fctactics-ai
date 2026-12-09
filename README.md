@@ -1,0 +1,92 @@
+# ⚽ FC TACTICS AI
+
+> [FC TACTICS](https://github.com/byun970/fctactics)의 **AI 코치 챗봇** 백엔드. 팀 전술 문서를 근거로 질문에 답하는 RAG API
+
+**🔗 사용해 보기: https://fctactics.vercel.app** (오른쪽 아래 AI 코치 버튼)
+
+<br />
+
+## 주요 기능
+
+| 기능 | 설명 |
+|---|---|
+| 문서 기반 답변 | 전술 PDF에서 질문과 가까운 내용을 찾아 그 내용만으로 답한다. 문서에 없으면 "모르겠습니다"라고 답한다 |
+| 출처 표시 | 답변에 참고한 문서 번호를 [1]처럼 달고, 파일명·페이지·유사도 점수를 함께 돌려준다 |
+| 스트리밍 응답 | SSE로 출처를 먼저 보내고 답변은 토큰 단위로 흘려보내 화면에 바로 타이핑되듯 나온다 |
+
+<br />
+
+## 기술 스택
+
+| 구분 | 사용 기술 |
+|---|---|
+| API 서버 | FastAPI, Uvicorn |
+| RAG | LangChain, Chroma (벡터 DB) |
+| LLM / 임베딩 | Google Gemini (`gemini-3.5-flash-lite`, `gemini-embedding-001`) |
+| 문서 처리 | pypdf |
+| 배포 | Render |
+
+<br />
+
+## 구조
+
+```
+[인덱싱 — ingest.py, 한 번 실행]
+data/*.pdf ─▶ 페이지별 텍스트 추출 ─▶ 청킹(200자, 30자 겹침) ─▶ Gemini 임베딩 ─▶ chroma_db/
+
+[질문 — POST /chat/stream]
+질문 ─▶ Chroma 유사도 검색(상위 3개) ─▶ 프롬프트에 문서 삽입 ─▶ Gemini 스트리밍
+                                                          │
+브라우저 ◀── data: {"type":"sources"} ─ data: {"type":"token"} ... ─ data: [DONE]
+```
+
+```
+fctactics-ai/
+├── main.py      # FastAPI 앱, CORS, 엔드포인트
+├── rag.py       # 검색 + 프롬프트 + LLM 호출 (일반 / 스트리밍)
+├── ingest.py    # PDF → 청크 → 임베딩 → Chroma 저장
+├── data/        # 전술 문서
+└── study/       # 만들면서 단계별로 연습한 스크립트
+```
+
+<br />
+
+## API
+
+| 메서드 | 경로 | 설명 |
+|---|---|---|
+| GET | `/health` | 서버 상태 확인 |
+| POST | `/chat` | `{ "question": "..." }` → `{ answer, sources[] }` 한 번에 응답 |
+| POST | `/chat/stream` | 같은 요청을 SSE로 스트리밍 (`sources` → `token`… → `[DONE]`) |
+
+```bash
+curl -N -X POST http://localhost:8000/chat/stream \
+  -H "Content-Type: application/json" \
+  -d '{"question": "하이프레스는 언제 시작해?"}'
+```
+
+<br />
+
+## 실행 방법
+
+```bash
+git clone https://github.com/byun970/fctactics-ai.git
+cd fctactics-ai
+python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+cp .env.example .env      # GEMINI_API_KEY 입력
+python ingest.py          # chroma_db/ 생성 (문서를 바꾸면 다시 실행)
+uvicorn main:app --reload
+```
+
+- Gemini API 키는 [Google AI Studio](https://aistudio.google.com)에서 발급받는다.
+- `chroma_db/`는 git에 올리지 않으므로 배포 서버에서도 빌드할 때 `ingest.py`를 실행해야 한다.
+- 프론트는 [fctactics](https://github.com/byun970/fctactics)의 `VITE_AI_API_URL`에 이 서버 주소를 넣는다.
+
+<br />
+
+## 개선 예정
+- [ ] 대화 맥락 유지 (이전 질문을 기억하는 멀티턴)
+- [ ] 구단주 전적 데이터와 연결해 개인 맞춤 전술 조언
+- [ ] 검색 품질 평가 (질문-정답 세트로 정확도 측정)
+- [ ] Render 무료 플랜 콜드 스타트 대응
