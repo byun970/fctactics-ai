@@ -59,6 +59,10 @@ fctactics-ai/
 | POST | `/chat` | `{ "question": "..." }` → `{ answer, sources[] }` 한 번에 응답 |
 | POST | `/chat/stream` | 같은 요청을 SSE로 스트리밍 (`sources` → `token`… → `[DONE]`) |
 
+요청의 선택 필드:
+- `history`: `[{ "role": "user" | "assistant", "content": "..." }]` — 이전 대화(최근 6개 반영)
+- `stats`: 구단주 전적 JSON(형식 자유, 4000자까지 반영) — 있으면 전적을 근거로 피드백하고, 맞는 전술은 문서에서 찾아 연결한다
+
 ```bash
 curl -N -X POST http://localhost:8000/chat/stream \
   -H "Content-Type: application/json" \
@@ -87,6 +91,6 @@ uvicorn main:app --reload
 
 ## 개선 예정
 - [x] 대화 맥락 유지 (요청에 `history`를 담아 보내면 최근 6개 메시지를 반영, 후속 질문은 독립 질문으로 재작성해 검색)
-- [ ] 구단주 전적 데이터와 연결해 개인 맞춤 전술 조언
+- [x] 구단주 전적 데이터와 연결해 개인 맞춤 전술 조언 (프론트가 요청에 `stats`를 담아 보내면 전적 기반 피드백)
 - [ ] 검색 품질 평가 (질문-정답 세트로 정확도 측정)
 - [ ] Render 무료 플랜 콜드 스타트 대응
