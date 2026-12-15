@@ -1,5 +1,5 @@
 import json
-from typing import Literal
+from typing import Any, Literal
 from fastapi.responses import StreamingResponse
 from rag import answer, stream_answer
 from fastapi import FastAPI
@@ -27,6 +27,7 @@ class Message(BaseModel):
 class ChatRequest(BaseModel):
   question: str
   history: list[Message] = []  # 이전 대화 (없으면 단발 질문)
+  stats: dict[str, Any] | None = None  # 프론트가 보내는 구단주 전적 (자유 형식 JSON)
 
 class Source(BaseModel):
     source: str      
@@ -43,13 +44,13 @@ def health():
 
 @app.post("/chat", response_model=ChatResponse)
 def chat(req: ChatRequest):
-  text, sources = answer(req.question, history=[m.model_dump() for m in req.history])
+  text, sources = answer(req.question, history=[m.model_dump() for m in req.history], stats=req.stats)
   return ChatResponse(answer=text, sources=sources)
 
 @app.post("/chat/stream")
 def chat_stream(req: ChatRequest):
   def event_generator():
-    for event in stream_answer(req.question, history=[m.model_dump() for m in req.history]):
+    for event in stream_answer(req.question, history=[m.model_dump() for m in req.history], stats=req.stats):
       yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
     yield "data: [DONE]\n\n"
 
