@@ -22,21 +22,23 @@ def log(msg: str):
   print(msg, flush=True)  # 배포 로그에서 진행 상황이 바로 보이도록 버퍼링하지 않는다
 
 def swap_in_new_db():
-  """새 DB로 교체한다. 중간에 실패하면 기존 DB를 되돌린다."""
+  """새 DB로 교체한다. 중간에 실패하면 기존 DB를 되돌린다.
+
+  폴더 이름 변경(os.replace)은 쓰지 않는다. Render처럼 레이어드 파일시스템에서는
+  이미 있던 폴더의 이름을 바꾸면 'Invalid cross-device link'(EXDEV)로 실패하고,
+  Windows에서는 Chroma가 연 파일 때문에 막힌다. DB는 작아서 복사해도 충분하다.
+  """
   shutil.rmtree(OLD_DIR, ignore_errors=True)
   had_old = Path(DB_DIR).exists()
   if had_old:
-    os.replace(DB_DIR, OLD_DIR)
+    shutil.copytree(DB_DIR, OLD_DIR)  # 백업
   try:
-    try:
-      os.replace(TMP_DIR, DB_DIR)
-    except OSError:
-      # Windows는 Chroma가 연 파일이 있으면 이름 변경이 막혀서 복사로 대신한다
-      shutil.copytree(TMP_DIR, DB_DIR)
+    shutil.rmtree(DB_DIR, ignore_errors=True)
+    shutil.copytree(TMP_DIR, DB_DIR)
   except Exception:
     shutil.rmtree(DB_DIR, ignore_errors=True)
     if had_old:
-      os.replace(OLD_DIR, DB_DIR)
+      shutil.copytree(OLD_DIR, DB_DIR)
     raise
   shutil.rmtree(OLD_DIR, ignore_errors=True)
   shutil.rmtree(TMP_DIR, ignore_errors=True)
