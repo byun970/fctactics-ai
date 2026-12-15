@@ -13,18 +13,48 @@ llm = ChatGoogleGenerativeAI(model="gemini-3.5-flash-lite", google_api_key=api_k
 
 PROMPT = """아래 문서만 참고해서 답해. 문서에 없는 내용이면 '모르겠습니다'라고 답해.
 답변 끝에 참고한 문서 번호를 [1]처럼 적어.
-
+{history_block}
 [문서]
 {context}
 
 [질문]
 {question}"""
 
+REWRITE_PROMPT = """아래 대화를 참고해서, 마지막 질문을 이전 대화 없이도 이해되는 독립된 한 문장 질문으로 바꿔줘.
+'그건', '거기서'처럼 앞선 내용을 가리키는 말을 구체적인 표현으로 풀어 써. 질문에 답하지 말고 바꾼 질문만 출력해.
+
+[대화]
+{history}
+
+[마지막 질문]
+{question}"""
+
+MAX_HISTORY = 6  # 최근 6개 메시지(3번 주고받기)만 기억
+
 MIN_SCORE = 0.55  # 이보다 낮은 문서는 관련 없다고 보고 버림 (측정: 무관 ≤0.50, 관련 ≥0.62)
 NO_DOC_MESSAGE = "팀 전술 노트에서 관련 내용을 찾지 못했어요. 포메이션, 빌드업, 압박, 세트피스 같은 전술을 물어봐 주세요!"
 
-def _retrieve(question: str, k: int):
-  results = vectorstore.similarity_search_with_relevance_scores(question, k=k)
+def _format_history(history: list[dict]) -> str:
+  return "\n".join(
+    f"{'사용자' if m['role'] == 'user' else 'AI 코치'}: {m['content']}" for m in history
+  )
+
+def _standalone_question(question: str, history: list[dict]) -> str:
+  """후속 질문('그럼 수비는?')을 검색에 쓸 수 있는 독립 질문으로 바꾼다."""
+  if not history:
+    return question
+  try:
+    rewritten = llm.invoke(
+      REWRITE_PROMPT.format(history=_format_history(history), question=question)
+    ).text.strip()
+    return rewritten or question
+  except Exception:
+    return question  # 재작성 실패해도 원래 질문으로 계속 진행
+
+def _retrieve(question: str, k: int, history: list[dict] | None = None):
+  history = (history or [])[-MAX_HISTORY:]
+  search_query = _standalone_question(question, history)
+  results = vectorstore.similarity_search_with_relevance_scores(search_query, k=k)
   results = [(doc, score) for doc, score in results if score >= MIN_SCORE]
   if not results:
     return None, []
@@ -35,17 +65,20 @@ def _retrieve(question: str, k: int):
     {"source": doc.metadata["source"], "page": doc.metadata["page"], "score": round(score, 3)}
     for doc, score in results
   ]
-  return PROMPT.format(context=context, question=question), sources
+  history_block = (
+    f"\n[이전 대화]\n{_format_history(history)}\n" if history else ""
+  )
+  return PROMPT.format(history_block=history_block, context=context, question=question), sources
 
-def answer(question: str, k: int = 3):
-  prompt, sources = _retrieve(question, k)
+def answer(question: str, k: int = 3, history: list[dict] | None = None):
+  prompt, sources = _retrieve(question, k, history)
   if prompt is None:
     return NO_DOC_MESSAGE, []
   response = llm.invoke(prompt)
   return response.text, sources
 
-def stream_answer(question: str, k: int = 3):
-  prompt, sources = _retrieve(question, k)
+def stream_answer(question: str, k: int = 3, history: list[dict] | None = None):
+  prompt, sources = _retrieve(question, k, history)
   yield {"type": "sources", "data": sources}
   if prompt is None:
     yield {"type": "token", "data": NO_DOC_MESSAGE}
